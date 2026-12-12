@@ -1,12 +1,6 @@
 /* Мультикалькулятор рентабельности бьюти-услуг. Без сервера: всё считается в браузере.
    Готовые цифры можно передать ссылкой: index.html#p=<base64url(JSON)> (фрагмент после # на сервер не уходит).
    Данные: PROFS и COMMON из presets.js. */
-var OWNER_VK = "8499740";
-var CONFIG = { collectUrl: "https://beauty-calc-collector.valeraslim86.workers.dev" }; /* приём анонимной статистики (Cloudflare Worker + D1); пусто = сбор выключен */
-
-/* Уникальный код ссылки получателя: ?u=k7q2x9 (случайный, без имени человека; кто за кодом - знает только владелец) */
-var REF = (function () { var m = /[?&]u=([A-Za-z0-9]{3,12})(?:&|$)/.exec(location.search); return m ? m[1] : ""; })();
-
 function $(i) { return document.getElementById(i); }
 function num(v) { var n = parseFloat(String(v).replace(/\s/g, "").replace(",", ".")); return isFinite(n) && n > 0 ? n : 0; }
 function rub(x) { return Math.round(x).toLocaleString("ru-RU") + " ₽"; }
@@ -180,60 +174,9 @@ function markDone(S, R) {
   });
 }
 
-/* ---------- Обратная связь ---------- */
-function sendFeedback() {
-  var st = $("fbstatus"), text = $("fbtext").value.trim();
-  if (text.length < 3) { st.textContent = "Напиши хотя бы пару слов."; return; }
-  if (!CONFIG.collectUrl) { st.textContent = "Отправка сейчас недоступна."; return; }
-  var kind = document.querySelector("input[name=fbk]:checked").value;
-  var btn = $("fbsend"); btn.disabled = true; st.textContent = "Отправляю...";
-  fetch(CONFIG.collectUrl + "/feedback", { method: "POST", headers: { "Content-Type": "text/plain" },
-    body: JSON.stringify({ ref: REF, kind: kind, text: text, contact: $("fbcontact").value.trim(), profs: S_.profs }) })
-    .then(function (r) {
-      if (r.status === 204) { st.textContent = "Спасибо! Получил."; $("fbtext").value = ""; }
-      else if (r.status === 429) st.textContent = "Сегодня уже много сообщений, попробуй завтра.";
-      else st.textContent = "Не получилось отправить. Напиши на почту внизу страницы.";
-    })
-    .catch(function () { st.textContent = "Не получилось отправить. Напиши на почту внизу страницы."; })
-    .then(function () { btn.disabled = false; });
-}
-
-/* ---------- Итог и анонимный снимок ---------- */
-function clip(x) { return String(x == null ? "" : x).slice(0, 40); }
-function known(list, name) { return list.indexOf(name) >= 0; }
-function snapshot() {
-  var S = last.S, R = last.R;
-  var allMats = [], allEq = [];
-  Object.keys(PROFS).forEach(function (k) { allMats = allMats.concat(PROFS[k].mats); allEq = allEq.concat(PROFS[k].equip); });
-  var allSvc = []; Object.keys(PROFS).forEach(function (k) { allSvc = allSvc.concat(PROFS[k].services); });
-  return {
-    v: 1, ref: REF, t: new Date().toISOString(), profs: S.profs, tax: S.tax, profit: S.profit,
-    services: S.services.filter(function (s) { return s.on && s.clients > 0; }).map(function (s) {
-      return { prof: s.prof, name: known(allSvc, s.name) ? s.name : "", custom: !known(allSvc, s.name), price: s.price, clients: s.clients, labor: s.labor, mode: s.mode,
-        mats: s.mats.filter(function (m) { return m.price > 0; }).map(function (m) { return { name: clip(m.name), std: known(allMats, m.name), price: m.price, vol: m.vol, use: m.use }; }) };
-    }),
-    equip: S.equip.filter(function (e) { return e.on && e.price > 0; }).map(function (e) { return { name: clip(e.name), std: known(allEq, e.name), price: e.price, years: e.years }; }),
-    train: S.train.filter(function (t) { return t.price > 0; }).map(function (t) { return { name: clip(t.name), std: known(COMMON.train, t.name), price: t.price, months: t.months }; }),
-    fixed: S.fixed.filter(function (f) { return f.monthly > 0; }).map(function (f) { return { name: clip(f.name), std: known(COMMON.fixed, f.name), monthly: f.monthly }; }),
-    res: { profit: R.profit, margin: R.margin, revenue: R.revenue, F: R.F, clients: R.totalClients }
-  };
-}
-var lastSent = "";
 function show() {
   upd();
   $("result").hidden = false; $("pre").hidden = true;
-  var st = $("sent"); st.textContent = "";
-  if ($("consent").checked && CONFIG.collectUrl) {
-    var snap = snapshot(), body = JSON.stringify(snap);
-    snap.t = ""; var key = JSON.stringify(snap); /* время не участвует в сравнении: одинаковые цифры не дублируем */
-    if (key === lastSent) { st.textContent = "Эти цифры уже добавлены в статистику."; }
-    else {
-      st.textContent = "Добавляю в статистику...";
-      fetch(CONFIG.collectUrl, { method: "POST", headers: { "Content-Type": "text/plain" }, body: body })
-        .then(function (r) { if (r.status === 204) { lastSent = key; st.textContent = "Цифры анонимно добавлены в статистику. Спасибо!"; } else st.textContent = "В статистику добавить не получилось, итог выше это не меняет."; })
-        .catch(function () { st.textContent = "В статистику добавить не получилось, итог выше это не меняет."; });
-    }
-  } else if (!$("consent").checked) { st.textContent = "Цифры остались только у тебя."; }
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
@@ -283,7 +226,6 @@ function init(P) {
   $("addTr").onclick = function () { readAll(); S_.train.push({ name: "", price: 0, months: 12 }); buildTrain(S_); upd(); };
   $("addFx").onclick = function () { readAll(); S_.fixed.push({ name: "", monthly: 0 }); buildFixed(S_); upd(); };
   $("show").onclick = show;
-  $("fbsend").onclick = sendFeedback;
   document.querySelectorAll("details.sec .next").forEach(function (b) {
     b.onclick = function () {
       var d = b.closest("details.sec"); d.open = false;
